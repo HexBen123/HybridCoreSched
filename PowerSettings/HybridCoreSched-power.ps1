@@ -4,6 +4,7 @@
 #   解锁：      powershell -NoProfile -ExecutionPolicy Bypass -File HybridCoreSched-power.ps1 -Unlock
 # 电源计划的用户层（User\PowerSchemes）只有 SYSTEM 能写、能改权限，管理员只能读，所以导入与加锁/解锁由一个临时计划任务
 # 以 SYSTEM 身份运行本脚本（-AsSystem）完成，结果经同目录的 HybridCoreSched-power.log 传回，任务用完即删除。
+# 当前是平衡计划时，导入后重新激活它：改了正在使用的计划，要重新激活才会生效，不用重启。
 # 导入时先清掉旧版写在“更好的性能”电源模式（覆盖方案 3af9b8d9）上的取值：Windows 11 只有最佳能效、平衡、最佳性能三个电源模式，
 # 这个旧覆盖方案上有取值时，设置里的电源模式会变成“推荐 / 更好的性能 / 最佳性能”，最佳能效从列表里消失。
 param([switch]$Unlock, [switch]$AsSystem)
@@ -53,6 +54,18 @@ $keys = @(
     'SYSTEM\CurrentControlSet\Control\Power\PowerSettings\54533251-82be-4824-96c1-47b60b740d00\bae08b81-2d5e-4688-ad6a-13243356654b\33cc3a0d-45ee-43ca-86c4-695bfc9a313b\381b4222-f694-41f0-9685-ff5bb260df2e',
     'SYSTEM\CurrentControlSet\Control\Power\PowerSettings\54533251-82be-4824-96c1-47b60b740d00\bae08b81-2d5e-4688-ad6a-13243356654b\336c7511-f109-4172-bb3a-3ea51f815ada\381b4222-f694-41f0-9685-ff5bb260df2e',
     'SYSTEM\CurrentControlSet\Control\Power\PowerSettings\54533251-82be-4824-96c1-47b60b740d00\bae08b81-2d5e-4688-ad6a-13243356654b\0c3d5326-944b-4aab-8ad8-fe422a0e50e0\381b4222-f694-41f0-9685-ff5bb260df2e',
+    'SYSTEM\CurrentControlSet\Control\Power\PowerSettings\54533251-82be-4824-96c1-47b60b740d00\36687f9e-e3a5-4dbf-b1dc-15eb381c6863\a4a61b5f-f42c-4d23-b3ab-5c27df9f0f18\381b4222-f694-41f0-9685-ff5bb260df2e',
+    'SYSTEM\CurrentControlSet\Control\Power\PowerSettings\54533251-82be-4824-96c1-47b60b740d00\36687f9e-e3a5-4dbf-b1dc-15eb381c6863\c04a802d-2205-4910-ae98-3b51e3bb72f2\381b4222-f694-41f0-9685-ff5bb260df2e',
+    'SYSTEM\CurrentControlSet\Control\Power\PowerSettings\54533251-82be-4824-96c1-47b60b740d00\36687f9e-e3a5-4dbf-b1dc-15eb381c6863\33cc3a0d-45ee-43ca-86c4-695bfc9a313b\381b4222-f694-41f0-9685-ff5bb260df2e',
+    'SYSTEM\CurrentControlSet\Control\Power\PowerSettings\54533251-82be-4824-96c1-47b60b740d00\36687f9e-e3a5-4dbf-b1dc-15eb381c6864\a4a61b5f-f42c-4d23-b3ab-5c27df9f0f18\381b4222-f694-41f0-9685-ff5bb260df2e',
+    'SYSTEM\CurrentControlSet\Control\Power\PowerSettings\54533251-82be-4824-96c1-47b60b740d00\36687f9e-e3a5-4dbf-b1dc-15eb381c6864\c04a802d-2205-4910-ae98-3b51e3bb72f2\381b4222-f694-41f0-9685-ff5bb260df2e',
+    'SYSTEM\CurrentControlSet\Control\Power\PowerSettings\54533251-82be-4824-96c1-47b60b740d00\36687f9e-e3a5-4dbf-b1dc-15eb381c6864\33cc3a0d-45ee-43ca-86c4-695bfc9a313b\381b4222-f694-41f0-9685-ff5bb260df2e',
+    'SYSTEM\CurrentControlSet\Control\Power\PowerSettings\54533251-82be-4824-96c1-47b60b740d00\75b0ae3f-bce0-45a7-8c89-c9611c25e100\a4a61b5f-f42c-4d23-b3ab-5c27df9f0f18\381b4222-f694-41f0-9685-ff5bb260df2e',
+    'SYSTEM\CurrentControlSet\Control\Power\PowerSettings\54533251-82be-4824-96c1-47b60b740d00\75b0ae3f-bce0-45a7-8c89-c9611c25e100\c04a802d-2205-4910-ae98-3b51e3bb72f2\381b4222-f694-41f0-9685-ff5bb260df2e',
+    'SYSTEM\CurrentControlSet\Control\Power\PowerSettings\54533251-82be-4824-96c1-47b60b740d00\75b0ae3f-bce0-45a7-8c89-c9611c25e100\33cc3a0d-45ee-43ca-86c4-695bfc9a313b\381b4222-f694-41f0-9685-ff5bb260df2e',
+    'SYSTEM\CurrentControlSet\Control\Power\PowerSettings\54533251-82be-4824-96c1-47b60b740d00\75b0ae3f-bce0-45a7-8c89-c9611c25e101\a4a61b5f-f42c-4d23-b3ab-5c27df9f0f18\381b4222-f694-41f0-9685-ff5bb260df2e',
+    'SYSTEM\CurrentControlSet\Control\Power\PowerSettings\54533251-82be-4824-96c1-47b60b740d00\75b0ae3f-bce0-45a7-8c89-c9611c25e101\c04a802d-2205-4910-ae98-3b51e3bb72f2\381b4222-f694-41f0-9685-ff5bb260df2e',
+    'SYSTEM\CurrentControlSet\Control\Power\PowerSettings\54533251-82be-4824-96c1-47b60b740d00\75b0ae3f-bce0-45a7-8c89-c9611c25e101\33cc3a0d-45ee-43ca-86c4-695bfc9a313b\381b4222-f694-41f0-9685-ff5bb260df2e',
     'SYSTEM\CurrentControlSet\Control\Power\PowerSettings\54533251-82be-4824-96c1-47b60b740d00\93b8b6dc-0698-4d1c-9ee4-0644e900c85d\a4a61b5f-f42c-4d23-b3ab-5c27df9f0f18\ded574b5-45a0-4f42-8737-46345c09c238',
     'SYSTEM\CurrentControlSet\Control\Power\PowerSettings\54533251-82be-4824-96c1-47b60b740d00\93b8b6dc-0698-4d1c-9ee4-0644e900c85d\c04a802d-2205-4910-ae98-3b51e3bb72f2\ded574b5-45a0-4f42-8737-46345c09c238',
     'SYSTEM\CurrentControlSet\Control\Power\PowerSettings\54533251-82be-4824-96c1-47b60b740d00\93b8b6dc-0698-4d1c-9ee4-0644e900c85d\33cc3a0d-45ee-43ca-86c4-695bfc9a313b\ded574b5-45a0-4f42-8737-46345c09c238',
@@ -74,6 +87,9 @@ $keys = @(
     'SYSTEM\CurrentControlSet\Control\Power\PowerSettings\54533251-82be-4824-96c1-47b60b740d00\bae08b81-2d5e-4688-ad6a-13243356654b\336c7511-f109-4172-bb3a-3ea51f815ada\961cc777-2547-4f9d-8174-7d86181b8a7a',
     'SYSTEM\CurrentControlSet\Control\Power\PowerSettings\54533251-82be-4824-96c1-47b60b740d00\bae08b81-2d5e-4688-ad6a-13243356654b\0c3d5326-944b-4aab-8ad8-fe422a0e50e0\961cc777-2547-4f9d-8174-7d86181b8a7a'
 )
+
+# 平衡计划
+$balanced = '381b4222-f694-41f0-9685-ff5bb260df2e'
 
 # 旧版写过取值、本版不再写的“更好的性能”覆盖方案
 $legacyOverlay = '3af9b8d9-7c97-431d-ad78-34a8bfea439f'
@@ -297,11 +313,19 @@ if (-not (Test-Path -LiteralPath $logPath)) {
     Write-Host ('以 SYSTEM 身份执行超时，没有拿到结果（计划任务返回 {0}）。' -f $taskResult)
     exit 1
 }
-Get-Content -LiteralPath $logPath -Encoding UTF8 | ForEach-Object { Write-Host $_ }
+$log = @(Get-Content -LiteralPath $logPath -Encoding UTF8)
+$log | ForEach-Object { Write-Host $_ }
 Remove-Item -LiteralPath $logPath -ErrorAction SilentlyContinue
-if (-not $Unlock) {
-    if (((powercfg /getactivescheme) -join ' ') -notmatch '381b4222-f694-41f0-9685-ff5bb260df2e') {
-        Write-Host '注意：当前电源计划不是“平衡”。这些设置只对平衡计划及其电源模式生效，请在控制面板里切换到平衡计划。'
+if (-not $Unlock -and ($log -match '已导入并锁定')) {
+    if (((powercfg /getactivescheme) -join ' ') -match $balanced) {
+        powercfg /setactive $balanced
+        if ($LASTEXITCODE -eq 0) {
+            Write-Host '已重新激活“平衡”计划，新的设置现在生效，不用重启。'
+        } else {
+            Write-Host ('重新激活“平衡”计划失败（powercfg 返回 {0}），新的设置要重启电脑后才生效。' -f $LASTEXITCODE)
+        }
+    } else {
+        Write-Host '注意：当前电源计划不是“平衡”。这些设置只对平衡计划及其电源模式生效，请在控制面板里切换到平衡计划，切换后就生效。'
     }
-    Write-Host '重启电脑后生效，设置里的电源模式应为“最佳能效 / 平衡 / 最佳性能”。'
+    Write-Host '设置里的电源模式应为“最佳能效 / 平衡 / 最佳性能”。'
 }

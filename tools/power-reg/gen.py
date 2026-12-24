@@ -12,20 +12,22 @@ HK = 'HKEY_LOCAL_MACHINE\\'
 PS = 'SYSTEM\\CurrentControlSet\\Control\\Power\\PowerSettings\\' + SUB
 US = 'SYSTEM\\CurrentControlSet\\Control\\Power\\User\\PowerSchemes\\'
 ORDER = ['SCHEDPOLICY', 'SHORTSCHEDPOLICY', 'HETEROPOLICY', 'SMTUNPARKPOLICY', 'PERFAUTONOMOUS', 'CPMINCORES', 'CPMINCORES1']
+LEVEL_ORDER = ['SCHEDPOLICY', 'SHORTSCHEDPOLICY', 'PERFEPP', 'PERFEPP1', 'PROCFREQMAX', 'PROCFREQMAX1']
 TORDER = ['Balanced', 'OV_MAX', 'OV_MIN']
 TNAME = {'Balanced': '平衡计划', 'OV_MAX': '最佳性能', 'OV_MIN': '最佳能效'}
 PORDER = ['Medium', 'Low', 'Utility', 'Eco', 'Media']
 d = desired()
 lines = ['Windows Registry Editor Version 5.00', '',
-         '; HybridCoreSched 电源设置：调度器需要的 7 个处理器设置（SCHEDPOLICY、SHORTSCHEDPOLICY、HETEROPOLICY、SMTUNPARKPOLICY、',
-         '; PERFAUTONOMOUS、CPMINCORES、CPMINCORES1）；只改这些项，其它处理器设置保持本机原样。调度器本身不写电源计划，',
+         '; HybridCoreSched 电源设置：调度器需要的 11 个处理器设置（SCHEDPOLICY、SHORTSCHEDPOLICY、HETEROPOLICY、SMTUNPARKPOLICY、',
+         '; PERFAUTONOMOUS、CPMINCORES、CPMINCORES1，以及只写给平衡计划后台级别的 PERFEPP、PERFEPP1、PROCFREQMAX、PROCFREQMAX1）；',
+         '; 只改这些项，其它处理器设置保持本机原样。调度器本身不写电源计划，',
          '; 只在启动时与之后定期读取核对，与这里不一致时写日志。',
          '; 用“导入并锁定电源设置.bat”导入：导入后第二至四部分的项被锁定，其它程序（包括经系统电源服务改写的）不能再修改；',
          '; 要改回或卸载时先运行“解锁电源设置.bat”。',
          '; 不写“更好的性能”电源模式（覆盖方案 3af9b8d9）：Windows 11 只有最佳能效、平衡、最佳性能三个电源模式，这个旧覆盖方案上有取值时',
          '; 设置里的电源模式会变成“推荐 / 更好的性能 / 最佳性能”，最佳能效从列表里消失；导入时会清掉旧版写在它上面的取值。',
          '',
-         '; 一、设置定义（Windows 原有定义，取自电脑 A；旧版安装步骤删掉处理器子组后靠这里补回）', '']
+         '; 一、前 7 个设置的定义（Windows 原有定义，取自电脑 A；旧版安装步骤删掉处理器子组后靠这里补回）', '']
 root = HK + PS
 for k, v in keys.items():
     if k == root or any(k == root + '\\' + S[n] or (k.startswith(root + '\\' + S[n] + '\\') and k[len(root) + 38:].isdigit()) for n in ORDER):
@@ -39,9 +41,10 @@ def emit(path, values):
     lines.append('')
     lock.append(path)
 lines += ['; 二、平衡计划与最佳性能、最佳能效两个电源模式本身的取值：用户层（电源 API 写入、优先级最高的一层）',
-          ';   平衡：前台自动(5)，其余 QoS 首选小核(4)；异类策略 4；交流时不停放（CPMINCORES 100）；P 核停放下限 0',
+          ';   平衡：前台自动(5)，其余 QoS 首选小核(4)；交流时异类策略 0、不停放（CPMINCORES 100、P 核停放下限 100）；电池时异类策略 4、P 核停放下限 0',
           ';   最佳性能：前台首选 P 核(2)；异类策略 0；交流时不停放；交流时 P 核停放下限 100',
-          ';   最佳能效：前台首选小核(4)；异类策略 4；P 核停放下限 0', '']
+          ';   最佳能效：前台首选小核(4)；异类策略 4；P 核停放下限 0',
+          ';   异类策略（HETEROPOLICY）还决定网卡、磁盘、USB 等设备的中断派给哪类核心：0 派给 P 核，4 派给编号最大的小核', '']
 for t in TORDER:
     lines.append('; ' + TNAME[t])
     for n in ORDER:
@@ -56,13 +59,15 @@ for t in TORDER[1:]:
         if vals:
             emit(PS + '\\' + S[n] + '\\DefaultPowerSchemeValues\\' + T[t], vals)
 lines += ['; 四、各 QoS 级别（profile）的取值：Override 层（powercfg /setacprofileindex 写入的一层）',
-          ';   Medium=EntryLevelPerf  Low=Background  Utility  Eco=EcoQoS  Media=Multimedia；最佳能效下 EcoQoS 只用小核(3)，其余都是首选小核(4)', '']
+          ';   Medium=EntryLevelPerf  Low=Background  Utility  Eco=EcoQoS  Media=Multimedia；最佳能效下 EcoQoS 只用小核(3)，其余都是首选小核(4)',
+          ';   平衡计划交流时 Medium、Low、Utility 的能效偏好（PERFEPP 小核、PERFEPP1 P 核）为 33，与前台相同；最高频率（PROCFREQMAX、PROCFREQMAX1）为 0，不限', '']
 for t in TORDER:
     lines.append('; ' + TNAME[t])
-    for n in ('SCHEDPOLICY', 'SHORTSCHEDPOLICY'):
+    for n in LEVEL_ORDER:
         for p in PORDER:
-            vals = [('Override' + side + 'SettingIndex', d[(t, p, n, side)]) for side in ('AC', 'DC')]
-            emit(PS + '\\' + S[n] + '\\' + P[p] + '\\' + T[t], vals)
+            vals = [('Override' + side + 'SettingIndex', d[(t, p, n, side)]) for side in ('AC', 'DC') if (t, p, n, side) in d]
+            if vals:
+                emit(PS + '\\' + S[n] + '\\' + P[p] + '\\' + T[t], vals)
 with open(os.path.join(out, 'HybridCoreSched-power.reg'), 'w', encoding='utf-16', newline='\r\n') as f:
     f.write('\n'.join(lines) + '\n')
 keylist = ',\n'.join("    '%s'" % k for k in lock)
@@ -72,6 +77,7 @@ ps1 = r'''# HybridCoreSched 电源设置：导入调度器需要的处理器电�
 #   解锁：      powershell -NoProfile -ExecutionPolicy Bypass -File HybridCoreSched-power.ps1 -Unlock
 # 电源计划的用户层（User\PowerSchemes）只有 SYSTEM 能写、能改权限，管理员只能读，所以导入与加锁/解锁由一个临时计划任务
 # 以 SYSTEM 身份运行本脚本（-AsSystem）完成，结果经同目录的 HybridCoreSched-power.log 传回，任务用完即删除。
+# 当前是平衡计划时，导入后重新激活它：改了正在使用的计划，要重新激活才会生效，不用重启。
 # 导入时先清掉旧版写在“更好的性能”电源模式（覆盖方案 3af9b8d9）上的取值：Windows 11 只有最佳能效、平衡、最佳性能三个电源模式，
 # 这个旧覆盖方案上有取值时，设置里的电源模式会变成“推荐 / 更好的性能 / 最佳性能”，最佳能效从列表里消失。
 param([switch]$Unlock, [switch]$AsSystem)
@@ -80,6 +86,9 @@ param([switch]$Unlock, [switch]$AsSystem)
 $keys = @(
 KEYLIST
 )
+
+# 平衡计划
+$balanced = '381b4222-f694-41f0-9685-ff5bb260df2e'
 
 # 旧版写过取值、本版不再写的“更好的性能”覆盖方案
 $legacyOverlay = '3af9b8d9-7c97-431d-ad78-34a8bfea439f'
@@ -303,13 +312,21 @@ if (-not (Test-Path -LiteralPath $logPath)) {
     Write-Host ('以 SYSTEM 身份执行超时，没有拿到结果（计划任务返回 {0}）。' -f $taskResult)
     exit 1
 }
-Get-Content -LiteralPath $logPath -Encoding UTF8 | ForEach-Object { Write-Host $_ }
+$log = @(Get-Content -LiteralPath $logPath -Encoding UTF8)
+$log | ForEach-Object { Write-Host $_ }
 Remove-Item -LiteralPath $logPath -ErrorAction SilentlyContinue
-if (-not $Unlock) {
-    if (((powercfg /getactivescheme) -join ' ') -notmatch '381b4222-f694-41f0-9685-ff5bb260df2e') {
-        Write-Host '注意：当前电源计划不是“平衡”。这些设置只对平衡计划及其电源模式生效，请在控制面板里切换到平衡计划。'
+if (-not $Unlock -and ($log -match '已导入并锁定')) {
+    if (((powercfg /getactivescheme) -join ' ') -match $balanced) {
+        powercfg /setactive $balanced
+        if ($LASTEXITCODE -eq 0) {
+            Write-Host '已重新激活“平衡”计划，新的设置现在生效，不用重启。'
+        } else {
+            Write-Host ('重新激活“平衡”计划失败（powercfg 返回 {0}），新的设置要重启电脑后才生效。' -f $LASTEXITCODE)
+        }
+    } else {
+        Write-Host '注意：当前电源计划不是“平衡”。这些设置只对平衡计划及其电源模式生效，请在控制面板里切换到平衡计划，切换后就生效。'
     }
-    Write-Host '重启电脑后生效，设置里的电源模式应为“最佳能效 / 平衡 / 最佳性能”。'
+    Write-Host '设置里的电源模式应为“最佳能效 / 平衡 / 最佳性能”。'
 }
 '''.replace('KEYLIST', keylist)
 with open(os.path.join(out, 'HybridCoreSched-power.ps1'), 'w', encoding='utf-8-sig', newline='\r\n') as f:

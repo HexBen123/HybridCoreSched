@@ -17,7 +17,7 @@ namespace HybridCoreSched
 	/// </summary>
 	internal sealed class SchedulerHost : IDisposable, IKernelEventSink
 	{
-		public const string Version = "2.30，小核优先 + 缓存感知";
+		public const string Version = "2.32，小核优先 + 缓存感知";
 
 		private const string SessionName = "HybridCoreSched-Kernel";
 

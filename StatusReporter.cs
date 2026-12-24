@@ -20,6 +20,9 @@ namespace HybridCoreSched
 
 		private const int HitchSlots = 20;
 
+		/// <summary>中断与 DPC 占用最多的核列几个。</summary>
+		private const int TopInterruptCount = 3;
+
 		/// <summary>卡顿快照取卡顿之后至少这么久的状态（事件时间）：时间线里要有卡顿那一秒，和之后一点。</summary>
 		private const double HitchCaptureDelayMs = 2000.0;
 
@@ -33,6 +36,8 @@ namespace HybridCoreSched
 		private const double PeakAfterMs = 30000.0;
 
 		private readonly SchedulerHost _host;
+
+		private readonly InterruptMeter _interrupts;
 
 		private readonly int _intervalMs;
 
@@ -75,6 +80,7 @@ namespace HybridCoreSched
 		public StatusReporter(SchedulerHost host, int intervalMs)
 		{
 			_host = host;
+			_interrupts = new InterruptMeter(host.Topology);
 			_intervalMs = intervalMs;
 		}
 
@@ -543,6 +549,10 @@ namespace HybridCoreSched
 			sb.AppendLine("当前电源计划：" + PowerSettingsCheck.ActiveSchemeText() + "；生效的电源模式覆盖方案：" + PowerSettingsCheck.EffectiveOverlayText());
 			PowerSettingsCheck check = _host.PowerCheck;
 			sb.AppendLine("电源设置核对：" + (check != null ? check.StatusText : "未启用（非混合架构或没有 " + PowerSettingsCheck.RegFileName + "）"));
+			if (check != null)
+			{
+				sb.AppendLine(check.BackgroundText);
+			}
 			sb.AppendLine();
 		}
 
@@ -859,6 +869,30 @@ namespace HybridCoreSched
 			return ratio >= 0.0 ? (100.0 * ratio).ToString("F0") + "%" : "-";
 		}
 
+		/// <summary>0～1 的比例显示为带一位小数的百分数（中断与 DPC 的占比多半只有百分之几）。</summary>
+		private static string Tenths(double ratio)
+		{
+			return (100.0 * ratio).ToString("F1") + "%";
+		}
+
+		/// <summary>中断与 DPC 占用（两项相加）最多的几个逻辑处理器，从多到少，没有占用的不列。</summary>
+		private static string TopInterruptText(CpuTopology topo, double[] interrupt, double[] dpc)
+		{
+			List<LogicalCpu> cpus = new List<LogicalCpu>(topo.Cpus);
+			cpus.Sort((a, b) => (interrupt[b.Index] + dpc[b.Index]).CompareTo(interrupt[a.Index] + dpc[a.Index]));
+			List<string> parts = new List<string>();
+			foreach (LogicalCpu c in cpus)
+			{
+				double share = interrupt[c.Index] + dpc[c.Index];
+				if (parts.Count == TopInterruptCount || share <= 0.0)
+				{
+					break;
+				}
+				parts.Add(CpuTopology.KindName(c.Kind) + " " + c.Index + " " + Tenths(share));
+			}
+			return parts.Count > 0 ? string.Join("、", parts) : "-";
+		}
+
 		/// <summary>关键线程在 E 核上的时间按切入时主核的状态分（CacheStats.Cause*）：每类显示“最近一段 / 运行以来”各占的比例，没有 E 核时间时为 "-"。</summary>
 		private static string CauseText(double[] recent, double[] total)
 		{
@@ -912,12 +946,16 @@ namespace HybridCoreSched
 			bool[] parked = topo.ReadParked();
 			FrequencySampler freq = _host.Frequency;
 			double[] ratio = freq.Ratio;
+			double[] interrupt;
+			double[] dpc;
+			bool interruptKnown = _interrupts.Read(out interrupt, out dpc);
 			sb.AppendLine("[逻辑处理器]  容量与利用率量纲：最大核心满频 = 1024；PDH MHz = % Processor Performance × 基准频率；" +
 				"缩放 = 当前频率/最高频率（PDH）；簇 = 共享 L2 的小核簇" +
 				(topo.SmtActive ? "；核占用 = 所在物理核至少一个超线程在运行的时间（与利用率同量纲，两个同时运行只算一次），超线程的 P 核按它判断过载；" +
-					"同时 = 两个超线程同时运行的时间占核占用的比例" : ""));
+					"同时 = 两个超线程同时运行的时间占核占用的比例" : "") +
+				"；中断、DPC = 上次刷新以来处理中断、DPC 的时间占比（网卡、磁盘、USB 等设备的中断派给哪个核，哪个核就高）");
 			sb.AppendLine(" LP 类型 能效类 核心 线程  L2  L3  簇    容量  HWP最高/保证/能效/最低  基准MHz  最高MHz  PDH MHz  缩放  利用率" +
-				(topo.SmtActive ? "  核占用  同时" : "") + "  过载  停放");
+				(topo.SmtActive ? "  核占用  同时" : "") + "  过载  停放 中断     DPC");
 			for (int i = 0; i < topo.Cpus.Length; i++)
 			{
 				LogicalCpu c = topo.Cpus[i];
@@ -933,7 +971,7 @@ namespace HybridCoreSched
 				string core = !topo.SmtActive ? "" : string.Format("  {0,6}  {1,4}",
 					coreUtil >= 0.0 ? coreUtil.ToString("F0") : "-",
 					coreUtil > 0.0 ? Ratio(coreBoth / coreUtil) : "-");
-				sb.AppendLine(string.Format("{0,3} {1,-4} {2,5} {3,5} {4,4} {5,4} {6,4} {7,-5} {8,4}  {9,-21} {10,7}  {11,7} {12,8}  {13,4:F2} {14,7:F0}{17}  {15,-4} {16}",
+				sb.AppendLine(string.Format("{0,3} {1,-4} {2,5} {3,5} {4,4} {5,4} {6,4} {7,-5} {8,4}  {9,-21} {10,7}  {11,7} {12,8}  {13,4:F2} {14,7:F0}{17}  {15,-4} {16}  {18,6}  {19,6}",
 					c.Index,
 					CpuTopology.KindName(c.Kind),
 					c.EfficiencyClass,
@@ -951,7 +989,13 @@ namespace HybridCoreSched
 					util,
 					fits ? "否" : "是",
 					parked[i] ? "是" : "否",
-					core));
+					core,
+					interruptKnown ? Tenths(interrupt[i]) : "-",
+					interruptKnown ? Tenths(dpc[i]) : "-"));
+			}
+			if (interruptKnown)
+			{
+				sb.AppendLine("中断与 DPC 占用最多的核：" + TopInterruptText(topo, interrupt, dpc));
 			}
 			sb.AppendLine();
 		}

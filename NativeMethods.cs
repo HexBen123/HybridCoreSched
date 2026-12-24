@@ -260,6 +260,27 @@ namespace HybridCoreSched
 		[DllImport("pdh.dll")]
 		public static extern uint PdhCloseQuery(IntPtr query);
 
+		// ───────────────────────── 各逻辑处理器的中断与 DPC 时间 ─────────────────────────
+
+		public const int SystemProcessorPerformanceInformation = 8;
+
+		/// <summary>SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION（x64，48 字节）：开机以来的累计时间（100ns），KernelTime 里含空闲、DPC 与中断。</summary>
+		[StructLayout(LayoutKind.Sequential)]
+		public struct SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION
+		{
+			public long IdleTime;
+			public long KernelTime;
+			public long UserTime;
+			public long DpcTime;
+			public long InterruptTime;
+			public uint InterruptCount;
+		}
+
+		/// <summary>processorGroup 是要查询的处理器组（输入长度 2 字节），返回 NTSTATUS（0 为成功）。</summary>
+		[DllImport("ntdll.dll")]
+		public static extern int NtQuerySystemInformationEx(int systemInformationClass, ref ushort processorGroup, uint processorGroupLength,
+			[Out] SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION[] systemInformation, uint systemInformationLength, out uint returnLength);
+
 		// ───────────────────────── ETW 内核事件会话 ─────────────────────────
 
 		public const int ERROR_ALREADY_EXISTS = 183;
